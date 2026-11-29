@@ -1,0 +1,19 @@
+[package]
+name = "solana-sbf-rust-abi-bench-v1"
+version = { workspace = true }
+description = { workspace = true }
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+edition = { workspace = true }
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = { workspace = true, features = ["copy", "cpi"] }
+solana-sbf-rust-abi-bench-dep = { workspace = true }
+
+[lints]
+workspace = true

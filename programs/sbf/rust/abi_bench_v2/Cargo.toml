@@ -1,0 +1,21 @@
+[package]
+name = "solana-sbf-rust-abi-bench-v2"
+version = { workspace = true }
+description = { workspace = true }
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+edition = { workspace = true }
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+solana-address = { workspace = true }
+solana-program-error = { workspace = true }
+solana-sbf-rust-abi-bench-dep = { workspace = true }
+solana-transaction-context = { workspace = true, features = ["agave-unstable-api"] }
+
+[lints]
+workspace = true

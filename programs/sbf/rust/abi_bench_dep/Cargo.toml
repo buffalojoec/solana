@@ -1,0 +1,20 @@
+[package]
+name = "solana-sbf-rust-abi-bench-dep"
+version = { workspace = true }
+description = { workspace = true }
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+edition = { workspace = true }
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+pinocchio-token-interface = { workspace = true }
+solana-address = { workspace = true, features = ["copy", "curve25519", "decode"] }
+solana-program-error = { workspace = true }
+
+[lints]
+workspace = true

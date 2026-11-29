@@ -1,4 +1,5 @@
 #![cfg(feature = "abi-v2")]
+#![allow(clippy::uninlined_format_args)]
 
 use {
     solana_account::{AccountSharedData, ReadableAccount},
