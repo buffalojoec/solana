@@ -328,7 +328,7 @@ pub fn execute<'a, 'b: 'a>(
         .unwrap_or_default();
 
     let mut create_vm_time = Measure::start("create_vm");
-    if let Some(v1_params) = &mut abiv1_parameters {
+    let replaced_abi_v2_program_regions = if let Some(v1_params) = &mut abiv1_parameters {
         unsafe {
             // SAFETY: The memory pointed to by regions is valid for the useful lifetime of
             // `invoke_context`, which in turn contains the `MemoryMapping` that allows access to this
@@ -342,9 +342,11 @@ pub fn execute<'a, 'b: 'a>(
                 account_data_direct_mapping,
             )?;
         }
+        None
     } else {
         invoke_context.memory_contexts.set_abi_v2()?;
-    }
+        Some(invoke_context.memory_contexts.abi_v2_program_regions()?)
+    };
 
     let execution_result = {
         let mut execution_mode = ExecutionMode::PreferJit;
@@ -436,6 +438,11 @@ pub fn execute<'a, 'b: 'a>(
             debug_assert!(memory_pool.heap_len() <= MAX_INSTRUCTION_STACK_DEPTH_SIMD_0268);
         });
         drop(vm);
+        if let Some(program_regions) = replaced_abi_v2_program_regions {
+            invoke_context
+                .memory_contexts
+                .restore_abi_v2_program_regions(program_regions)?;
+        }
         invoke_context.insert_register_trace(register_trace);
 
         // This section is a little convoluted due to the nested and sibling (CPI) invocations.

@@ -671,6 +671,44 @@ fn test_sysvar_access() {
 }
 
 #[test]
+fn test_cpi_preserves_caller_memory() {
+    let GenesisConfigInfo {
+        genesis_config,
+        mint_keypair,
+        ..
+    } = create_genesis_config_with_default_rent(MINT_LAMPORTS);
+    let (bank, bank_forks) = Bank::new_with_bank_forks_for_tests(&genesis_config);
+    let mut bank_client = BankClient::new_shared(bank.clone());
+    let authority_keypair = Keypair::new();
+
+    let (_, caller_program_id) = load_upgradeable_program_and_advance_slot(
+        &mut bank_client,
+        &bank_forks,
+        &mint_keypair,
+        &authority_keypair,
+        "solana_sbf_rust_abi_v2_cpi",
+    );
+    let (bank, callee_program_id) = load_upgradeable_program_and_advance_slot(
+        &mut bank_client,
+        &bank_forks,
+        &mint_keypair,
+        &authority_keypair,
+        "solana_sbf_rust_abi_v2_memory",
+    );
+
+    let instruction = Instruction::new_with_bytes(
+        caller_program_id,
+        &[6],
+        vec![AccountMeta::new_readonly(callee_program_id, false)],
+    );
+    let message = Message::new(&[instruction], Some(&mint_keypair.pubkey()));
+    let tx = Transaction::new(&[&mint_keypair], message, bank.last_blockhash());
+    let (status, _, _, _) = process_transaction_and_record_inner(&bank, tx);
+
+    assert_eq!(status, Ok(()));
+}
+
+#[test]
 fn test_resize_cpi_scratchpad() {
     let GenesisConfigInfo {
         genesis_config,

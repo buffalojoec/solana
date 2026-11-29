@@ -350,6 +350,37 @@ unsafe fn second_level_cpi(
         .copy_from_slice(return_to_write);
 }
 
+/// Bytes the caller keeps in its rodata, stack, and heap across a CPI.
+const MARKER_LEN: usize = 64;
+static RODATA_MARKER: [u8; MARKER_LEN] = [0x3c; MARKER_LEN];
+
+/// CPIs into another ABIv2 program, whose VM maps its own rodata, stack, and
+/// heap, then checks the caller's memory is mapped again once it returns.
+unsafe fn cpi_preserves_caller_memory(
+    tx_frame: &mut TransactionFrame,
+    ix_accounts: &[InstructionAccount],
+) {
+    let heap_marker = Box::new([0xa5; MARKER_LEN]);
+    let mut stack_marker = [0x5a; MARKER_LEN];
+    core::hint::black_box(&mut stack_marker);
+
+    // The callee reads the sysvars (abi_v2_memory instruction 0x0c).
+    set_buffer_length(tx_frame.cpi_data_scratchpad.ptr(), 1);
+    *tx_frame
+        .cpi_data_scratchpad
+        .as_slice_mut()
+        .get_unchecked_mut(0) = 0x0c;
+    let callee_program = ix_accounts.first().unwrap().index_in_transaction;
+    invoke_cpi(callee_program as u64, 0, 0);
+
+    assert_eq!(*core::hint::black_box(heap_marker), [0xa5; MARKER_LEN]);
+    assert_eq!(core::hint::black_box(stack_marker), [0x5a; MARKER_LEN]);
+    assert_eq!(
+        core::ptr::read_volatile(&raw const RODATA_MARKER),
+        [0x3c; MARKER_LEN]
+    );
+}
+
 fn resize_more_than_limit(
     ix_accounts: &[InstructionAccount],
     tx_accounts_metadata: &mut [AccountSharedFields],
@@ -403,6 +434,7 @@ pub unsafe extern "C" fn entrypoint(
         3 => perform_checks_inside_cpi(tx_frame, current_ix),
         4 => cpi_into_v1_and_then_v2(tx_frame, tx_accounts_metadata, ix_accounts),
         5 => resize_more_than_limit(ix_accounts, tx_accounts_metadata),
+        6 => cpi_preserves_caller_memory(tx_frame, ix_accounts),
         _ => panic!("Unexpected case"),
     }
 

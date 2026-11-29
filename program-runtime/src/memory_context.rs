@@ -22,6 +22,11 @@ use {
     },
 };
 
+const ABI_V2_PROGRAM_REGIONS: usize =
+    abiv2_region_index_from_vm_address(MM_HEAP_START).saturating_add(1);
+
+pub struct AbiV2ProgramRegions([MemoryRegion; ABI_V2_PROGRAM_REGIONS]);
+
 enum MemoryContextType {
     ABIv1(MemoryContext),
     Placeholder,
@@ -144,6 +149,35 @@ impl MemoryContexts {
 
     pub fn abi_v2_regions_exist(&self) -> bool {
         !self.abiv2_mappings.get_regions().is_empty()
+    }
+
+    pub fn abi_v2_program_regions(&self) -> Result<AbiV2ProgramRegions, InstructionError> {
+        let regions = self
+            .abiv2_mappings
+            .get_regions()
+            .get(..ABI_V2_PROGRAM_REGIONS)
+            .and_then(|regions| <&[MemoryRegion; ABI_V2_PROGRAM_REGIONS]>::try_from(regions).ok())
+            .ok_or(InstructionError::ProgramEnvironmentSetupFailure)?;
+        Ok(AbiV2ProgramRegions(regions.clone()))
+    }
+
+    /// Reinstalls regions saved by [`Self::abi_v2_program_regions`].
+    ///
+    /// The regions must be restored while the program they were saved from is
+    /// still executing, since they point to its stack and heap.
+    pub fn restore_abi_v2_program_regions(
+        &mut self,
+        program_regions: AbiV2ProgramRegions,
+    ) -> Result<(), InstructionError> {
+        let regions = self
+            .abiv2_mappings
+            .get_regions_mut()
+            .get_mut(..ABI_V2_PROGRAM_REGIONS)
+            .ok_or(InstructionError::ProgramEnvironmentSetupFailure)?;
+        for (region, saved_region) in regions.iter_mut().zip(program_regions.0) {
+            *region = saved_region;
+        }
+        Ok(())
     }
 
     pub fn create_abi_v2_mappings<C: ContextObject>(
@@ -628,5 +662,62 @@ mod test {
         for account_region in ix3_regions.iter().skip(3) {
             assert!(account_region.access_violation_handler_payload.is_none());
         }
+    }
+
+    #[test]
+    fn test_restore_abi_v2_program_regions() {
+        use {
+            solana_instruction_error::InstructionError,
+            solana_sbpf::{
+                ebpf::{MM_BYTECODE_START, MM_HEAP_START, MM_RODATA_START, MM_STACK_START},
+                memory_region::MemoryRegion,
+            },
+        };
+
+        // Fail - the transaction has no ABIv2 mapping.
+        let memory_contexts = MemoryContexts::new();
+        assert_eq!(
+            memory_contexts.abi_v2_program_regions().err(),
+            Some(InstructionError::ProgramEnvironmentSetupFailure)
+        );
+
+        let program_regions = |rodata: &[u8], stack: &mut [u8], heap: &mut [u8]| {
+            [
+                MemoryRegion::new(&raw const *rodata, MM_RODATA_START),
+                MemoryRegion::new_empty(MM_BYTECODE_START),
+                MemoryRegion::new(&raw mut *stack, MM_STACK_START),
+                MemoryRegion::new(&raw mut *heap, MM_HEAP_START),
+            ]
+        };
+        let caller_rodata = [1; 8];
+        let mut caller_stack = [2; 8];
+        let mut caller_heap = [3; 8];
+        let callee_rodata = [4; 8];
+        let mut callee_stack = [5; 8];
+        let mut callee_heap = [6; 8];
+        let caller_regions = program_regions(&caller_rodata, &mut caller_stack, &mut caller_heap);
+        let callee_regions = program_regions(&callee_rodata, &mut callee_stack, &mut callee_heap);
+
+        let mut memory_contexts = MemoryContexts::new();
+        *memory_contexts.abiv2_mappings = unsafe {
+            MemoryMapping::new_uninitialized(
+                caller_regions.to_vec(),
+                &Config::default(),
+                SBPFVersion::V4,
+                Box::new(default_access_violation_handler),
+            )
+        };
+
+        // The callee's VM replaces the caller's regions, then the caller
+        // restores them when the CPI returns.
+        let saved_regions = memory_contexts.abi_v2_program_regions().unwrap();
+        memory_contexts
+            .abiv2_mappings
+            .get_regions_mut()
+            .clone_from_slice(&callee_regions);
+        memory_contexts
+            .restore_abi_v2_program_regions(saved_regions)
+            .unwrap();
+        assert_eq!(memory_contexts.abiv2_mappings.get_regions(), caller_regions);
     }
 }
